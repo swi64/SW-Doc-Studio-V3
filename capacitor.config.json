@@ -1,0 +1,8 @@
+{
+  "appId": "de.swi64.swdocstudiov3",
+  "appName": "SW-Doc-Studio V3",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,1179 @@
+<!DOCTYPE html>
+<html lang="de" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>SW-Doc-Studio V3</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        midnight: '#081226',
+                        card: '#0f1f3d',
+                        cardLight: '#162b52',
+                        skyAccent: '#38bdf8',
+                        orangeAccent: '#f97316'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        .checkerboard {
+            background-color: #f8fafc;
+            background-image:
+                linear-gradient(45deg, #cbd5e1 25%, transparent 25%),
+                linear-gradient(-45deg, #cbd5e1 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #cbd5e1 75%),
+                linear-gradient(-45deg, transparent 75%, #cbd5e1 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 26px;
+            width: 26px;
+            border-radius: 50%;
+            background: #f97316;
+            cursor: pointer;
+            box-shadow: 0 0 10px rgba(249, 115, 22, 0.6);
+        }
+        .crop-handle {
+            position: absolute;
+            width: 44px;
+            height: 44px;
+            transform: translate(-50%, -50%);
+            touch-action: none;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: grab;
+        }
+        .crop-handle::after {
+            content: '';
+            width: 22px;
+            height: 22px;
+            background: #f97316;
+            border: 3px solid #ffffff;
+            border-radius: 50%;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+        }
+    </style>
+</head>
+<body class="bg-midnight text-white min-h-screen flex flex-col items-center p-3 pb-10 select-none">
+
+    <header class="w-full max-w-md mb-4 text-center">
+        <h1 class="text-2xl font-extrabold tracking-wider text-skyAccent">
+            SW-DOC-STUDIO
+            <span class="text-xs align-top bg-orangeAccent text-white px-2 py-0.5 rounded-full ml-1">V3</span>
+        </h1>
+        <p class="text-xs text-sky-200/70">Offline A4-Scanner · PC, Handy & APK · Mehrseiten-PDF</p>
+    </header>
+
+    <main class="w-full max-w-md bg-card border border-sky-900/60 rounded-3xl p-4 shadow-2xl flex flex-col gap-4">
+
+        <!-- Schritt 1: Kamera / Galerie -->
+        <div class="grid grid-cols-2 gap-3">
+            <button type="button" id="cameraBtn" onclick="triggerCameraCapture()" class="flex flex-col items-center justify-center py-3.5 px-2 bg-skyAccent hover:bg-sky-400 active:scale-95 text-midnight font-bold rounded-2xl cursor-pointer transition shadow-lg">
+                <span class="text-xl">📷</span>
+                <span class="text-sm">Scannen (Kamera)</span>
+            </button>
+            <input type="file" id="cameraInput" accept="image/*" capture="environment" class="hidden">
+
+            <label class="flex flex-col items-center justify-center py-3.5 px-2 bg-cardLight hover:bg-sky-900 active:scale-95 text-white border border-sky-700/50 font-bold rounded-2xl cursor-pointer transition shadow-lg">
+                <span class="text-xl">🖼️</span>
+                <span class="text-sm">Aus Galerie</span>
+                <input type="file" id="galleryInput" accept="image/*" class="hidden">
+            </label>
+        </div>
+
+        <!-- Schritt 2: Zuschneiden & Drehen -->
+        <section id="cropSection" class="hidden flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">1. Zuschneiden & Drehen</span>
+                <button type="button" onclick="rotateCropSource()" class="px-3 py-1.5 bg-cardLight border border-sky-700 rounded-lg text-xs font-semibold text-sky-100 active:scale-95">
+                    🔄 90° drehen
+                </button>
+            </div>
+            <div id="cropStage" class="relative w-full h-80 bg-black/50 rounded-2xl overflow-hidden flex items-center justify-center border-2 border-sky-900 touch-none">
+                <canvas id="cropCanvas" class="max-w-full max-h-full pointer-events-none"></canvas>
+                <div id="cropBox" class="absolute border-2 border-orangeAccent bg-skyAccent/10 pointer-events-none z-10"></div>
+                <div id="hTL" class="crop-handle" data-corner="tl"></div>
+                <div id="hTR" class="crop-handle" data-corner="tr"></div>
+                <div id="hBL" class="crop-handle" data-corner="bl"></div>
+                <div id="hBR" class="crop-handle" data-corner="br"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-2">
+                <button type="button" onclick="adjustCropMargin(0.02)" class="py-2.5 bg-cardLight border border-sky-800 text-sky-100 font-bold text-xs rounded-xl active:scale-95">
+                    ➖ Rand -2%
+                </button>
+                <button type="button" onclick="adjustCropMargin(-0.02)" class="py-2.5 bg-cardLight border border-sky-800 text-sky-100 font-bold text-xs rounded-xl active:scale-95">
+                    ➕ Rand +2%
+                </button>
+                <button type="button" onclick="resetCropBox()" class="py-2.5 bg-cardLight border border-sky-800 text-sky-200 font-bold text-xs rounded-xl active:scale-95">
+                    ↺ Ganzes Bild
+                </button>
+            </div>
+            <button type="button" onclick="applyCrop()" class="w-full py-3 bg-orangeAccent hover:bg-orange-400 text-white font-bold text-sm rounded-xl active:scale-95 shadow-lg">
+                ✂️ Übernehmen & Weiter
+            </button>
+        </section>
+
+        <!-- Schritt 3: Optimieren -->
+        <section id="editSection" class="hidden flex-col gap-3">
+            <div class="flex items-center justify-between">
+                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">2. Optimieren (Zoom & Regler)</span>
+                <div class="flex gap-1.5">
+                    <button type="button" onclick="resetViewAndFilter()" class="px-2.5 py-1 bg-cardLight border border-sky-700 rounded-lg text-[11px] font-semibold text-sky-100 active:scale-95">🔍 Reset</button>
+                    <button type="button" onclick="backToCrop()" class="px-2.5 py-1 bg-cardLight border border-sky-700 rounded-lg text-[11px] font-semibold text-orangeAccent active:scale-95">✂️ Neu zuschneiden</button>
+                </div>
+            </div>
+
+            <div id="zoomViewport" class="relative w-full h-80 checkerboard rounded-2xl overflow-hidden flex items-center justify-center border-2 border-sky-900/80 touch-none">
+                <canvas id="canvas" class="max-h-full max-w-full object-contain origin-center will-change-transform"></canvas>
+                <span id="originalBadge" class="hidden absolute top-2.5 left-2.5 bg-orangeAccent text-white text-[11px] font-bold px-2.5 py-1 rounded-full shadow pointer-events-none">
+                    ORIGINAL
+                </span>
+            </div>
+
+            <div class="bg-midnight/80 p-3 rounded-2xl border border-sky-800/80 flex flex-col gap-1.5">
+                <div class="flex justify-between items-center text-sm">
+                    <span class="text-sky-100 font-semibold">Schatten & Grau entfernen</span>
+                    <span id="thresholdVal" class="font-bold text-orangeAccent text-base">160</span>
+                </div>
+                <input type="range" id="thresholdRange" min="80" max="245" value="160" class="w-full h-2.5 bg-cardLight rounded-lg appearance-none cursor-pointer" oninput="updateThreshold(this.value)">
+                <div class="flex justify-between text-[10px] text-sky-300/60">
+                    <span>Mehr Schrift</span>
+                    <span>Reineres Weiß (Tintenspar)</span>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+                <button type="button" onclick="applyPrintWhitePreset()" class="py-3 bg-white text-midnight font-extrabold text-sm rounded-xl shadow active:scale-95 transition">
+                    ⬛ Schwarz-Weiß
+                </button>
+                <button type="button" id="compareBtn"
+                    onmousedown="showOriginal(true)" onmouseup="showOriginal(false)" onmouseleave="showOriginal(false)"
+                    ontouchstart="showOriginal(true)" ontouchend="showOriginal(false)"
+                    class="py-3 bg-cardLight border border-sky-800 text-orangeAccent active:bg-orangeAccent active:text-white font-bold text-sm rounded-xl transition">
+                    👁️ Original ansehen
+                </button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" id="styleColor" onclick="setTextMode('color')" class="py-2.5 rounded-xl text-xs font-bold bg-orangeAccent text-white shadow">
+                    🎨 Originalfarbe
+                </button>
+                <button type="button" id="styleBW" onclick="setTextMode('bw')" class="py-2.5 rounded-xl text-xs font-bold bg-cardLight text-sky-200 border border-sky-800">
+                    ⬛ Scharfes S/W
+                </button>
+            </div>
+
+            <div class="grid grid-cols-4 gap-2">
+                <button type="button" id="bgWhite" onclick="setBgMode('white')" class="bg-skyAccent text-midnight text-xs font-bold py-2.5 rounded-xl">Weiß</button>
+                <button type="button" id="bgTrans" onclick="setBgMode('transparent')" class="bg-cardLight text-sky-100 text-xs font-bold py-2.5 rounded-xl border border-sky-800">Transp.</button>
+                <button type="button" id="bgSepia" onclick="setBgMode('sepia')" class="bg-cardLight text-amber-200 text-xs font-bold py-2.5 rounded-xl border border-sky-800">Sepia</button>
+                <label class="flex items-center justify-center bg-cardLight border border-sky-800 rounded-xl cursor-pointer">
+                    <input type="color" id="bgColorPicker" value="#e0f2fe" onchange="setBgMode('custom')" class="w-6 h-6 border-0 bg-transparent cursor-pointer">
+                </label>
+            </div>
+
+            <!-- Mehrseiten-PDF-Stapel -->
+            <div class="bg-midnight/85 border border-sky-800/80 rounded-2xl p-3 flex flex-col gap-2.5">
+                <div class="flex items-center justify-between">
+                    <span id="pdfStackCount" class="text-xs font-bold text-sky-200 uppercase tracking-wider">PDF-Stapel: 0 Seiten</span>
+                    <button type="button" onclick="clearPdfPages()" class="text-[11px] font-semibold text-rose-300 hover:text-rose-200">
+                        Stapel leeren
+                    </button>
+                </div>
+                <button type="button" onclick="addCurrentPageToPdfStack()" class="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-bold text-sm rounded-xl shadow">
+                    ➕ Diese Seite zur PDF hinzufügen
+                </button>
+                <div id="pdfPagesStrip" class="flex gap-2 overflow-x-auto pb-1 min-h-[16px]"></div>
+            </div>
+
+            <!-- Schritt 4: Speichern -->
+            <div class="pt-2 border-t border-sky-900/70 flex flex-col gap-2">
+                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">Speichern als:</span>
+                <div class="grid grid-cols-2 gap-2.5">
+                    <button type="button" onclick="openSaveModal('png')" class="py-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-sm rounded-2xl shadow-lg">
+                        💾 PNG (1 Seite)
+                    </button>
+                    <button type="button" id="pdfExportBtn" onclick="openSaveModal('pdf')" class="py-3.5 bg-skyAccent hover:bg-sky-400 active:scale-95 text-midnight font-bold text-sm rounded-2xl shadow-lg">
+                        📄 PDF (DIN A4)
+                    </button>
+                </div>
+                <p id="statusMsg" class="text-center text-xs text-sky-300 min-h-[16px]"></p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Speicher-Menü (öffnet sich bei jedem Speicher-Button mit leerem Feld) -->
+    <div id="saveModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-card border border-sky-700 rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
+            <h2 id="saveModalTitle" class="text-lg font-bold text-white">Speichern</h2>
+            <p id="saveModalHint" class="hidden text-xs text-sky-200/85"></p>
+            <p id="saveModalWarn" class="hidden text-xs font-semibold text-amber-300 bg-amber-950/60 border border-amber-700/60 rounded-xl p-2.5"></p>
+            <div class="flex flex-col gap-1.5">
+                <label class="text-xs text-sky-200/80" for="modalFileNameInput">Dateiname eingeben:</label>
+                <input type="text" id="modalFileNameInput" value="" placeholder="z.B. Rechnung_Dezember" autocomplete="off"
+                    class="w-full px-3.5 py-2.5 bg-midnight border border-sky-700 rounded-xl text-white text-sm focus:outline-none focus:border-orangeAccent">
+            </div>
+            <label id="clearStackRow" class="hidden items-center gap-2.5 text-xs text-sky-100 cursor-pointer select-none">
+                <input type="checkbox" id="clearStackAfterExport" checked class="w-4 h-4 accent-orangeAccent rounded">
+                <span>PDF-Stapel nach dem Speichern leeren</span>
+            </label>
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" onclick="cancelSaveModal()" class="py-3 bg-cardLight border border-sky-700 rounded-xl font-bold text-sm text-white">Abbrechen</button>
+                <button type="button" onclick="confirmSaveModal()" class="py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white">Speichern</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sicherheitsabfrage beim Schließen / Zurück-Taste -->
+    <div id="exitModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-card border border-sky-700 rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
+            <h2 class="text-lg font-bold text-white">Wirklich schließen?</h2>
+            <p class="text-sm text-sky-200/80">Dein aktueller Scan oder PDF-Stapel wurde noch nicht gespeichert und geht beim Schließen verloren.</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" onclick="cancelExit()" class="py-3 bg-cardLight border border-sky-700 rounded-xl font-bold text-sm text-white">Abbrechen</button>
+                <button type="button" onclick="confirmExit()" class="py-3 bg-orangeAccent rounded-xl font-bold text-sm text-white">Ohne Speichern raus</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const MAX_DIM = 2600;
+        const PDF_MAX_EDGE = 1800;
+
+        let sourceCanvas = document.createElement('canvas');
+        let sourceCtx = sourceCanvas.getContext('2d');
+        let croppedCanvas = document.createElement('canvas');
+        let croppedCtx = croppedCanvas.getContext('2d');
+
+        const cropCanvas = document.getElementById('cropCanvas');
+        const cropCtx = cropCanvas.getContext('2d');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+        let pdfPages = [];
+        let currentPageFingerprint = '';
+
+        let hasImage = false;
+        let filterActiveAfterCrop = false;
+        let hasUnsavedScan = false;
+        let historyGuardArmed = false;
+        let bypassingGuard = false;
+        let pendingExportFormat = null;
+        let capacitorBackBound = false;
+
+        let currentBgMode = 'white';
+        let currentTextMode = 'color';
+
+        let cropRect = { l: 0.04, t: 0.04, r: 0.96, b: 0.96 };
+        let cropImgBounds = { x: 0, y: 0, w: 0, h: 0 };
+
+        let zoomScale = 1;
+        let panX = 0, panY = 0;
+        let isPinching = false;
+        let startPinchDist = 0;
+        let startScale = 1;
+        let isDragging = false;
+        let dragStartX = 0, dragStartY = 0;
+
+        function hasAnyUnsavedWork() {
+            return hasUnsavedScan || pdfPages.length > 0;
+        }
+
+        function armCloseGuard() {
+            hasUnsavedScan = true;
+            if (!historyGuardArmed && window.history && window.history.pushState) {
+                try {
+                    window.history.pushState({ swDocStudioGuard: true }, '');
+                    historyGuardArmed = true;
+                } catch (_) {}
+            }
+        }
+
+        function openExitModal() {
+            document.getElementById('exitModal').classList.remove('hidden');
+        }
+
+        function cancelExit() {
+            document.getElementById('exitModal').classList.add('hidden');
+            armCloseGuard();
+        }
+
+        function confirmExit() {
+            document.getElementById('exitModal').classList.add('hidden');
+            hasUnsavedScan = false;
+            pdfPages = [];
+            bypassingGuard = true;
+            const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+            if (capApp && typeof capApp.exitApp === 'function') {
+                capApp.exitApp();
+            } else if (window.history.length > 1) {
+                window.history.back();
+            } else {
+                window.close();
+            }
+        }
+
+        function bindCapacitorBackHook() {
+            if (capacitorBackBound) return false;
+            const capApp = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.App;
+            if (capApp && typeof capApp.addListener === 'function') {
+                capApp.addListener('backButton', () => {
+                    if (!document.getElementById('saveModal').classList.contains('hidden')) {
+                        cancelSaveModal();
+                        return;
+                    }
+                    if (!document.getElementById('exitModal').classList.contains('hidden')) {
+                        cancelExit();
+                        return;
+                    }
+                    if (hasAnyUnsavedWork()) {
+                        openExitModal();
+                    } else if (typeof capApp.exitApp === 'function') {
+                        capApp.exitApp();
+                    }
+                });
+                capacitorBackBound = true;
+                return true;
+            }
+            return false;
+        }
+
+        window.addEventListener('popstate', () => {
+            if (bypassingGuard) {
+                bypassingGuard = false;
+                return;
+            }
+            historyGuardArmed = false;
+            if (hasAnyUnsavedWork()) {
+                openExitModal();
+            }
+        });
+
+        window.addEventListener('beforeunload', (e) => {
+            if (hasAnyUnsavedWork() && !bypassingGuard) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderPdfStackUI();
+            if (!bindCapacitorBackHook()) {
+                let tries = 0;
+                const timer = setInterval(() => {
+                    tries += 1;
+                    if (bindCapacitorBackHook() || tries >= 20) clearInterval(timer);
+                }, 250);
+            }
+        });
+
+        function computeCanvasFingerprint(srcCanvas) {
+            const sampleW = 16, sampleH = 16;
+            const sCanvas = document.createElement('canvas');
+            sCanvas.width = sampleW;
+            sCanvas.height = sampleH;
+            const sCtx = sCanvas.getContext('2d');
+            sCtx.drawImage(srcCanvas, 0, 0, sampleW, sampleH);
+            const d = sCtx.getImageData(0, 0, sampleW, sampleH).data;
+            let sum = 0;
+            for (let i = 0; i < d.length; i += 4) {
+                sum = (sum * 31 + d[i] + d[i + 1] * 3 + d[i + 2] * 7) % 1000000007;
+            }
+            return `${srcCanvas.width}x${srcCanvas.height}:${sum}`;
+        }
+
+        function buildWhiteBackedPageData(srcCanvas) {
+            let w = srcCanvas.width;
+            let h = srcCanvas.height;
+            if (w > PDF_MAX_EDGE || h > PDF_MAX_EDGE) {
+                const scale = Math.min(PDF_MAX_EDGE / w, PDF_MAX_EDGE / h);
+                w = Math.max(1, Math.round(w * scale));
+                h = Math.max(1, Math.round(h * scale));
+            }
+
+            const exportCanvas = document.createElement('canvas');
+            exportCanvas.width = w;
+            exportCanvas.height = h;
+            const eCtx = exportCanvas.getContext('2d');
+            eCtx.fillStyle = '#ffffff';
+            eCtx.fillRect(0, 0, w, h);
+            eCtx.drawImage(srcCanvas, 0, 0, w, h);
+
+            const thumbCanvas = document.createElement('canvas');
+            const maxThumb = 140;
+            const ratio = Math.min(maxThumb / w, maxThumb / h, 1);
+            thumbCanvas.width = Math.max(1, Math.round(w * ratio));
+            thumbCanvas.height = Math.max(1, Math.round(h * ratio));
+            thumbCanvas.getContext('2d').drawImage(exportCanvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+
+            return {
+                fingerprint: computeCanvasFingerprint(srcCanvas),
+                dataUrl: exportCanvas.toDataURL('image/jpeg', 0.88),
+                width: w,
+                height: h,
+                thumbUrl: thumbCanvas.toDataURL('image/jpeg', 0.72)
+            };
+        }
+
+        function isCurrentPageAlreadyInStack() {
+            if (!hasImage || canvas.width === 0 || pdfPages.length === 0) return false;
+            return pdfPages.some(p => p.fingerprint === currentPageFingerprint);
+        }
+
+        function addCurrentPageToPdfStack() {
+            if (!hasImage || canvas.width === 0) return;
+            const page = buildWhiteBackedPageData(canvas);
+            pdfPages.push(page);
+            armCloseGuard();
+            renderPdfStackUI();
+            showStatus(`Seite ${pdfPages.length} zur PDF hinzugefügt.`);
+        }
+
+        function movePdfPage(index, delta) {
+            const target = index + delta;
+            if (index < 0 || index >= pdfPages.length || target < 0 || target >= pdfPages.length) return;
+            const temp = pdfPages[index];
+            pdfPages[index] = pdfPages[target];
+            pdfPages[target] = temp;
+            renderPdfStackUI();
+            showStatus(`Seite auf Position ${target + 1} verschoben.`);
+        }
+
+        function removePdfPage(index) {
+            if (index < 0 || index >= pdfPages.length) return;
+            pdfPages.splice(index, 1);
+            renderPdfStackUI();
+            showStatus(`Seite entfernt (${pdfPages.length} übrig).`);
+        }
+
+        function clearPdfPages() {
+            if (pdfPages.length === 0) return;
+            pdfPages = [];
+            renderPdfStackUI();
+            showStatus('PDF-Stapel geleert.');
+        }
+
+        function renderPdfStackUI() {
+            const countEl = document.getElementById('pdfStackCount');
+            const stripEl = document.getElementById('pdfPagesStrip');
+            const pdfBtn = document.getElementById('pdfExportBtn');
+
+            const n = pdfPages.length;
+            countEl.innerText = `PDF-Stapel: ${n} ${n === 1 ? 'Seite' : 'Seiten'}`;
+            pdfBtn.innerText = n > 0 ? `📄 PDF (${n} S.)` : '📄 PDF (DIN A4)';
+
+            stripEl.innerHTML = '';
+            pdfPages.forEach((page, idx) => {
+                const item = document.createElement('div');
+                item.className = 'relative shrink-0 w-16 h-24 rounded-lg overflow-hidden border border-sky-600 bg-white flex flex-col';
+
+                const imgWrap = document.createElement('div');
+                imgWrap.className = 'relative flex-1 overflow-hidden';
+
+                const img = document.createElement('img');
+                img.src = page.thumbUrl;
+                img.alt = `Seite ${idx + 1}`;
+                img.className = 'w-full h-full object-cover';
+
+                const badge = document.createElement('span');
+                badge.innerText = String(idx + 1);
+                badge.className = 'absolute bottom-0.5 left-0.5 bg-midnight/85 text-white text-[10px] font-bold px-1.5 rounded';
+
+                const delBtn = document.createElement('button');
+                delBtn.type = 'button';
+                delBtn.innerText = '×';
+                delBtn.title = 'Seite entfernen';
+                delBtn.onclick = () => removePdfPage(idx);
+                delBtn.className = 'absolute top-0.5 right-0.5 w-4 h-4 bg-rose-600 text-white text-[11px] leading-none rounded-full flex items-center justify-center';
+
+                imgWrap.appendChild(img);
+                imgWrap.appendChild(badge);
+                imgWrap.appendChild(delBtn);
+
+                const moveBar = document.createElement('div');
+                moveBar.className = 'grid grid-cols-2 bg-midnight/95 border-t border-sky-800';
+
+                const leftBtn = document.createElement('button');
+                leftBtn.type = 'button';
+                leftBtn.innerText = '←';
+                leftBtn.disabled = idx === 0;
+                leftBtn.onclick = () => movePdfPage(idx, -1);
+                leftBtn.className = `text-[11px] py-0.5 font-bold ${idx === 0 ? 'text-sky-700' : 'text-sky-100 active:bg-sky-700'}`;
+
+                const rightBtn = document.createElement('button');
+                rightBtn.type = 'button';
+                rightBtn.innerText = '→';
+                rightBtn.disabled = idx === n - 1;
+                rightBtn.onclick = () => movePdfPage(idx, 1);
+                rightBtn.className = `text-[11px] py-0.5 font-bold ${idx === n - 1 ? 'text-sky-700' : 'text-sky-100 active:bg-sky-700'}`;
+
+                moveBar.appendChild(leftBtn);
+                moveBar.appendChild(rightBtn);
+
+                item.appendChild(imgWrap);
+                item.appendChild(moveBar);
+                stripEl.appendChild(item);
+            });
+        }
+
+        function openSaveModal(format) {
+            if (format === 'png' && !hasImage) return;
+            if (format === 'pdf' && !hasImage && pdfPages.length === 0) return;
+
+            pendingExportFormat = format;
+            const hint = document.getElementById('saveModalHint');
+            const warn = document.getElementById('saveModalWarn');
+            const clearRow = document.getElementById('clearStackRow');
+            const input = document.getElementById('modalFileNameInput');
+
+            if (format === 'pdf') {
+                const totalPages = pdfPages.length > 0 ? pdfPages.length : 1;
+                document.getElementById('saveModalTitle').innerText = `PDF (${totalPages} ${totalPages === 1 ? 'Seite' : 'Seiten'}) speichern`;
+                hint.innerText = pdfPages.length > 0
+                    ? `Enthält ${pdfPages.length} Seite(n) aus dem Stapel.`
+                    : 'Exportiert die aktuelle Seite als DIN-A4-PDF.';
+                hint.classList.remove('hidden');
+
+                if (pdfPages.length > 0 && hasImage && !isCurrentPageAlreadyInStack()) {
+                    warn.innerText = 'Hinweis: Deine aktuell geöffnete Seite ist noch nicht im Stapel. Falls sie mit rein soll, vorher „+ Diese Seite zur PDF hinzufügen“ tippen.';
+                    warn.classList.remove('hidden');
+                } else {
+                    warn.classList.add('hidden');
+                }
+
+                if (pdfPages.length > 0) {
+                    clearRow.classList.remove('hidden');
+                    clearRow.classList.add('flex');
+                } else {
+                    clearRow.classList.add('hidden');
+                    clearRow.classList.remove('flex');
+                }
+            } else {
+                document.getElementById('saveModalTitle').innerText = 'PNG (1 Seite) speichern';
+                hint.classList.add('hidden');
+                warn.classList.add('hidden');
+                clearRow.classList.add('hidden');
+                clearRow.classList.remove('flex');
+            }
+
+            input.value = '';
+            document.getElementById('saveModal').classList.remove('hidden');
+            setTimeout(() => input.focus(), 40);
+        }
+
+        function cancelSaveModal() {
+            pendingExportFormat = null;
+            document.getElementById('saveModal').classList.add('hidden');
+        }
+
+        function confirmSaveModal() {
+            const input = document.getElementById('modalFileNameInput');
+            const raw = (input.value || '').trim();
+            if (!raw) {
+                input.focus();
+                showStatus('Bitte einen Dateinamen eingeben.');
+                return;
+            }
+            const cleanName = sanitizeFileName(raw);
+            const fmt = pendingExportFormat;
+            const shouldClearStack = document.getElementById('clearStackAfterExport').checked;
+            cancelSaveModal();
+            if (fmt === 'png') executeDownloadPNG(cleanName);
+            if (fmt === 'pdf') executeDownloadPDF(cleanName, shouldClearStack);
+        }
+
+        async function triggerCameraCapture() {
+            const cap = window.Capacitor;
+            const capCamera = cap && cap.Plugins && cap.Plugins.Camera;
+            const isNative = !!(cap && typeof cap.isNativePlatform === 'function' && cap.isNativePlatform());
+
+            if (isNative && capCamera && typeof capCamera.getPhoto === 'function') {
+                try {
+                    if (typeof capCamera.requestPermissions === 'function') {
+                        const perms = await capCamera.requestPermissions({ permissions: ['camera'] });
+                        if (perms && perms.camera === 'denied') {
+                            showStatus('Kamera-Berechtigung in Android verweigert.');
+                            return;
+                        }
+                    }
+                    const photo = await capCamera.getPhoto({
+                        quality: 92,
+                        allowEditing: false,
+                        resultType: 'dataUrl',
+                        source: 'CAMERA'
+                    });
+                    if (photo && photo.dataUrl) {
+                        loadImageFromDataUrl(photo.dataUrl);
+                        return;
+                    }
+                } catch (err) {
+                    const msg = String((err && err.message) || err || '');
+                    if (msg.toLowerCase().includes('cancel')) {
+                        showStatus('Kamera abgebrochen.');
+                        return;
+                    }
+                    showStatus('Kamera-Fehler: ' + msg);
+                }
+            }
+            document.getElementById('cameraInput').click();
+        }
+
+        document.getElementById('cameraInput').addEventListener('change', handleFileSelect);
+        document.getElementById('galleryInput').addEventListener('change', handleFileSelect);
+
+        function handleFileSelect(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                if (typeof event.target.result === 'string') {
+                    loadImageFromDataUrl(event.target.result);
+                }
+            };
+            reader.readAsDataURL(file);
+            e.target.value = '';
+        }
+  function trySaveViaAndroidBridge(dataUrlOrBase64, fileName, mimeType) {
+    const bridge = window.AndroidBridge;
+    if (!bridge || typeof bridge.saveFileAs !== 'function') {
+        return false;
+    }
+    try {
+        if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) {
+            return false;
+        }
+        bridge.saveFileAs(dataUrlOrBase64, fileName, mimeType);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+function executeDownloadPNG(cleanName) {
+    if (!hasImage) return;
+    const fileName = cleanName + '.png';
+    const dataUrl = canvas.toDataURL('image/png');
+
+    if (trySaveViaAndroidBridge(dataUrl, fileName, 'image/png')) {
+        hasUnsavedScan = false;
+        showStatus('PNG an App-Speicher übergeben.');
+        return;
+    }
+
+    const link = document.createElement('a');
+    link.download = fileName;
+    link.href = dataUrl;
+    link.click();
+    hasUnsavedScan = false;
+    showStatus('PNG gespeichert!');
+}
+
+function executeDownloadPDF(cleanName, shouldClearStack = true) {
+    const built = buildPdfDocument();
+    if (!built) return;
+
+    const fileName = cleanName + '.pdf';
+    const dataUri = built.pdf.output('datauristring');
+
+    if (trySaveViaAndroidBridge(dataUri, fileName, 'application/pdf')) {
+        if (shouldClearStack && pdfPages.length > 0) {
+            pdfPages = [];
+            renderPdfStackUI();
+        }
+        hasUnsavedScan = pdfPages.length > 0;
+        showStatus(`DIN-A4 PDF (${built.pageCount} S.) an App-Speicher übergeben.`);
+        return;
+    }
+
+    built.pdf.save(fileName);
+    if (shouldClearStack && pdfPages.length > 0) {
+        pdfPages = [];
+        renderPdfStackUI();
+    }
+    hasUnsavedScan = pdfPages.length > 0;
+    showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
+}
+        function loadImageFromDataUrl(dataUrl) {
+            if (!dataUrl || typeof dataUrl !== 'string') return;
+            const img = new Image();
+            img.onload = function() {
+                let w = img.width, h = img.height;
+                if (w > MAX_DIM || h > MAX_DIM) {
+                    const ratio = Math.min(MAX_DIM / w, MAX_DIM / h);
+                    w = Math.round(w * ratio);
+                    h = Math.round(h * ratio);
+                }
+                sourceCanvas.width = w;
+                sourceCanvas.height = h;
+                sourceCtx.drawImage(img, 0, 0, w, h);
+
+                hasImage = true;
+                armCloseGuard();
+                resetCropBox();
+                showCropView();
+                showStatus('Bild geladen – Zuschnitt anpassen.');
+            };
+            img.onerror = function() {
+                showStatus('Bild konnte nicht geladen werden.');
+            };
+            img.src = dataUrl;
+        }
+
+        function showCropView() {
+            document.getElementById('cropSection').classList.remove('hidden');
+            document.getElementById('cropSection').classList.add('flex');
+            document.getElementById('editSection').classList.add('hidden');
+            document.getElementById('editSection').classList.remove('flex');
+            setTimeout(renderCropStage, 30);
+        }
+
+        function backToCrop() {
+            if (!hasImage) return;
+            showCropView();
+        }
+
+        function rotateCropSource() {
+            if (!hasImage) return;
+            const tmp = document.createElement('canvas');
+            tmp.width = sourceCanvas.height;
+            tmp.height = sourceCanvas.width;
+            const tCtx = tmp.getContext('2d');
+            tCtx.translate(tmp.width / 2, tmp.height / 2);
+            tCtx.rotate(Math.PI / 2);
+            tCtx.drawImage(sourceCanvas, -sourceCanvas.width / 2, -sourceCanvas.height / 2);
+            sourceCanvas.width = tmp.width;
+            sourceCanvas.height = tmp.height;
+            sourceCtx.drawImage(tmp, 0, 0);
+            resetCropBox();
+            renderCropStage();
+        }
+
+        function resetCropBox() {
+            cropRect = { l: 0.04, t: 0.04, r: 0.96, b: 0.96 };
+            if (hasImage) renderCropStage();
+        }
+
+        function adjustCropMargin(delta) {
+            if (!hasImage) return;
+            const minGap = 0.08;
+            cropRect.l = Math.max(0, Math.min(cropRect.r - minGap, cropRect.l + delta));
+            cropRect.t = Math.max(0, Math.min(cropRect.b - minGap, cropRect.t + delta));
+            cropRect.r = Math.min(1, Math.max(cropRect.l + minGap, cropRect.r - delta));
+            cropRect.b = Math.min(1, Math.max(cropRect.t + minGap, cropRect.b - delta));
+            updateCropHandles();
+        }
+
+        function renderCropStage() {
+            const stage = document.getElementById('cropStage');
+            const sw = stage.clientWidth;
+            const sh = stage.clientHeight;
+            if (sw === 0 || sh === 0) return;
+
+            const ratio = Math.min(sw / sourceCanvas.width, sh / sourceCanvas.height);
+            const dw = Math.round(sourceCanvas.width * ratio);
+            const dh = Math.round(sourceCanvas.height * ratio);
+
+            cropCanvas.width = dw;
+            cropCanvas.height = dh;
+            cropCtx.drawImage(sourceCanvas, 0, 0, dw, dh);
+
+            cropImgBounds = {
+                x: (sw - dw) / 2,
+                y: (sh - dh) / 2,
+                w: dw,
+                h: dh
+            };
+            updateCropHandles();
+        }
+
+        function updateCropHandles() {
+            const { x, y, w, h } = cropImgBounds;
+            const left = x + cropRect.l * w;
+            const top = y + cropRect.t * h;
+            const right = x + cropRect.r * w;
+            const bottom = y + cropRect.b * h;
+
+            const box = document.getElementById('cropBox');
+            box.style.left = left + 'px';
+            box.style.top = top + 'px';
+            box.style.width = (right - left) + 'px';
+            box.style.height = (bottom - top) + 'px';
+
+            setHandle('hTL', left, top);
+            setHandle('hTR', right, top);
+            setHandle('hBL', left, bottom);
+            setHandle('hBR', right, bottom);
+        }
+
+        function setHandle(id, x, y) {
+            const el = document.getElementById(id);
+            el.style.left = x + 'px';
+            el.style.top = y + 'px';
+        }
+
+        let activeCorner = null;
+        document.querySelectorAll('.crop-handle').forEach(h => {
+            h.addEventListener('pointerdown', e => {
+                e.preventDefault();
+                activeCorner = h.dataset.corner;
+                h.setPointerCapture(e.pointerId);
+            });
+            h.addEventListener('pointermove', e => {
+                if (!activeCorner) return;
+                const stageRect = document.getElementById('cropStage').getBoundingClientRect();
+                const px = e.clientX - stageRect.left;
+                const py = e.clientY - stageRect.top;
+                const nx = Math.max(0, Math.min(1, (px - cropImgBounds.x) / cropImgBounds.w));
+                const ny = Math.max(0, Math.min(1, (py - cropImgBounds.y) / cropImgBounds.h));
+                const minGap = 0.08;
+
+                if (activeCorner.includes('l')) cropRect.l = Math.min(nx, cropRect.r - minGap);
+                if (activeCorner.includes('r')) cropRect.r = Math.max(nx, cropRect.l + minGap);
+                if (activeCorner.includes('t')) cropRect.t = Math.min(ny, cropRect.b - minGap);
+                if (activeCorner.includes('b')) cropRect.b = Math.max(ny, cropRect.t + minGap);
+                updateCropHandles();
+            });
+            h.addEventListener('pointerup', () => { activeCorner = null; });
+        });
+
+        function applyCrop() {
+            if (!hasImage) return;
+            const sx = Math.round(cropRect.l * sourceCanvas.width);
+            const sy = Math.round(cropRect.t * sourceCanvas.height);
+            const sw = Math.max(10, Math.round((cropRect.r - cropRect.l) * sourceCanvas.width));
+            const sh = Math.max(10, Math.round((cropRect.b - cropRect.t) * sourceCanvas.height));
+
+            croppedCanvas.width = sw;
+            croppedCanvas.height = sh;
+            croppedCtx.drawImage(sourceCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+
+            document.getElementById('cropSection').classList.add('hidden');
+            document.getElementById('cropSection').classList.remove('flex');
+            document.getElementById('editSection').classList.remove('hidden');
+            document.getElementById('editSection').classList.add('flex');
+
+            filterActiveAfterCrop = false;
+            currentTextMode = 'color';
+            currentBgMode = 'white';
+            syncTextModeButtons('color');
+            syncBgModeButtons('white');
+
+            resetZoom();
+            canvas.width = croppedCanvas.width;
+            canvas.height = croppedCanvas.height;
+            ctx.drawImage(croppedCanvas, 0, 0);
+            currentPageFingerprint = computeCanvasFingerprint(canvas);
+            showStatus('Zugeschnitten (Originalfarbe) – jetzt Regler oder Schwarz-Weiß wählen.');
+        }
+
+        const viewport = document.getElementById('zoomViewport');
+        function applyZoomTransform() {
+            canvas.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomScale})`;
+        }
+        function resetZoom() {
+            zoomScale = 1; panX = 0; panY = 0;
+            applyZoomTransform();
+        }
+        function resetViewAndFilter() {
+            if (!hasImage) return;
+            resetZoom();
+            filterActiveAfterCrop = false;
+            currentBgMode = 'white';
+            currentTextMode = 'color';
+            document.getElementById('thresholdRange').value = 160;
+            document.getElementById('thresholdVal').innerText = '160';
+            syncBgModeButtons('white');
+            syncTextModeButtons('color');
+            canvas.width = croppedCanvas.width;
+            canvas.height = croppedCanvas.height;
+            ctx.drawImage(croppedCanvas, 0, 0);
+            currentPageFingerprint = computeCanvasFingerprint(canvas);
+            showStatus('Zoom & Filter zurückgesetzt (Originalfarbe).');
+        }
+        function getTouchDist(t1, t2) {
+            return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        }
+
+        viewport.addEventListener('wheel', e => {
+            if (!hasImage) return;
+            e.preventDefault();
+            const delta = e.deltaY < 0 ? 1.15 : 0.87;
+            zoomScale = Math.max(1, Math.min(6, zoomScale * delta));
+            if (zoomScale === 1) { panX = 0; panY = 0; }
+            applyZoomTransform();
+        }, { passive: false });
+
+        viewport.addEventListener('touchstart', e => {
+            if (e.touches.length === 2) {
+                isPinching = true;
+                isDragging = false;
+                startPinchDist = getTouchDist(e.touches[0], e.touches[1]);
+                startScale = zoomScale;
+            } else if (e.touches.length === 1 && zoomScale > 1) {
+                isDragging = true;
+                dragStartX = e.touches[0].clientX - panX;
+                dragStartY = e.touches[0].clientY - panY;
+            }
+        }, { passive: true });
+
+        viewport.addEventListener('touchmove', e => {
+            if (isPinching && e.touches.length === 2) {
+                e.preventDefault();
+                const dist = getTouchDist(e.touches[0], e.touches[1]);
+                zoomScale = Math.max(1, Math.min(6, startScale * (dist / startPinchDist)));
+                if (zoomScale === 1) { panX = 0; panY = 0; }
+                applyZoomTransform();
+            } else if (isDragging && e.touches.length === 1) {
+                e.preventDefault();
+                panX = e.touches[0].clientX - dragStartX;
+                panY = e.touches[0].clientY - dragStartY;
+                applyZoomTransform();
+            }
+        }, { passive: false });
+
+        viewport.addEventListener('touchend', e => {
+            if (e.touches.length < 2) isPinching = false;
+            if (e.touches.length === 0) isDragging = false;
+        });
+
+        function updateThreshold(val) {
+            document.getElementById('thresholdVal').innerText = val;
+            if (!hasImage) return;
+            filterActiveAfterCrop = true;
+            processImage();
+        }
+
+        function syncTextModeButtons(mode) {
+            const cBtn = document.getElementById('styleColor');
+            const bBtn = document.getElementById('styleBW');
+            if (mode === 'color') {
+                cBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-orangeAccent text-white shadow';
+                bBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-cardLight text-sky-200 border border-sky-800';
+            } else {
+                bBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-orangeAccent text-white shadow';
+                cBtn.className = 'py-2.5 rounded-xl text-xs font-bold bg-cardLight text-sky-200 border border-sky-800';
+            }
+        }
+
+        function setTextMode(mode) {
+            currentTextMode = mode;
+            filterActiveAfterCrop = true;
+            syncTextModeButtons(mode);
+            processImage();
+        }
+
+        function syncBgModeButtons(mode) {
+            const ids = { white: 'bgWhite', transparent: 'bgTrans', sepia: 'bgSepia' };
+            Object.keys(ids).forEach(k => {
+                const el = document.getElementById(ids[k]);
+                if (k === mode) {
+                    el.className = 'bg-skyAccent text-midnight text-xs font-bold py-2.5 rounded-xl shadow';
+                } else {
+                    const tc = k === 'sepia' ? 'text-amber-200' : 'text-sky-100';
+                    el.className = `bg-cardLight ${tc} text-xs font-bold py-2.5 rounded-xl border border-sky-800`;
+                }
+            });
+        }
+
+        function setBgMode(mode) {
+            currentBgMode = mode;
+            filterActiveAfterCrop = true;
+            syncBgModeButtons(mode);
+            processImage();
+        }
+
+        function estimatePaperThreshold() {
+            if (!hasImage || croppedCanvas.width === 0) return 155;
+            const w = croppedCanvas.width;
+            const h = croppedCanvas.height;
+            const sample = croppedCtx.getImageData(0, 0, w, h).data;
+            const border = Math.max(4, Math.round(Math.min(w, h) * 0.03));
+            const vals = [];
+
+            for (let y = 0; y < h; y += 8) {
+                for (let x = 0; x < w; x += 8) {
+                    if (x < border || x > w - border || y < border || y > h - border) {
+                        const i = (y * w + x) * 4;
+                        vals.push(0.299 * sample[i] + 0.587 * sample[i + 1] + 0.114 * sample[i + 2]);
+                    }
+                }
+            }
+            if (!vals.length) return 155;
+            vals.sort((a, b) => a - b);
+            const p75 = vals[Math.floor(vals.length * 0.75)];
+            return Math.max(115, Math.min(205, Math.round(p75 - 18)));
+        }
+
+        function applyPrintWhitePreset() {
+            if (!hasImage) return;
+            const calibrated = estimatePaperThreshold();
+            filterActiveAfterCrop = true;
+            currentBgMode = 'white';
+            currentTextMode = 'bw';
+            document.getElementById('thresholdRange').value = calibrated;
+            document.getElementById('thresholdVal').innerText = String(calibrated);
+            syncBgModeButtons('white');
+            syncTextModeButtons('bw');
+            processImage();
+            showStatus(`Schwarz-Weiß kalibriert (${calibrated}).`);
+        }
+
+        function showOriginal(show) {
+            if (!hasImage) return;
+            const badge = document.getElementById('originalBadge');
+            if (show) {
+                canvas.width = croppedCanvas.width;
+                canvas.height = croppedCanvas.height;
+                ctx.drawImage(croppedCanvas, 0, 0);
+                badge.classList.remove('hidden');
+            } else {
+                badge.classList.add('hidden');
+                processImage();
+            }
+        }
+
+        function processImage() {
+            if (!hasImage || croppedCanvas.width === 0) return;
+            canvas.width = croppedCanvas.width;
+            canvas.height = croppedCanvas.height;
+            ctx.drawImage(croppedCanvas, 0, 0);
+
+            if (!filterActiveAfterCrop) {
+                currentPageFingerprint = computeCanvasFingerprint(canvas);
+                return;
+            }
+
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imgData.data;
+            const threshold = parseInt(document.getElementById('thresholdRange').value, 10);
+
+            let bgR = 255, bgG = 255, bgB = 255, bgA = 255;
+            if (currentBgMode === 'transparent') {
+                bgA = 0;
+            } else if (currentBgMode === 'sepia') {
+                bgR = 245; bgG = 238; bgB = 220;
+            } else if (currentBgMode === 'custom') {
+                const hex = document.getElementById('bgColorPicker').value;
+                bgR = parseInt(hex.substr(1, 2), 16);
+                bgG = parseInt(hex.substr(3, 2), 16);
+                bgB = parseInt(hex.substr(5, 2), 16);
+            }
+
+            const softBand = 28;
+            const low = threshold - softBand;
+
+            for (let i = 0; i < data.length; i += 4) {
+                const r = data[i], g = data[i + 1], b = data[i + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+                if (lum >= threshold) {
+                    data[i] = bgR;
+                    data[i + 1] = bgG;
+                    data[i + 2] = bgB;
+                    data[i + 3] = bgA;
+                } else if (currentTextMode === 'bw') {
+                    if (lum <= low) {
+                        data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = 255;
+                    } else {
+                        const t = (lum - low) / softBand;
+                        if (currentBgMode === 'transparent') {
+                            data[i] = 0; data[i + 1] = 0; data[i + 2] = 0;
+                            data[i + 3] = Math.round((1 - t) * 255);
+                        } else {
+                            data[i] = Math.round(t * bgR);
+                            data[i + 1] = Math.round(t * bgG);
+                            data[i + 2] = Math.round(t * bgB);
+                            data[i + 3] = 255;
+                        }
+                    }
+                } else {
+                    const contrast = 1.22;
+                    data[i] = Math.max(0, Math.min(255, Math.round((r - 128) * contrast + 128)));
+                    data[i + 1] = Math.max(0, Math.min(255, Math.round((g - 128) * contrast + 128)));
+                    data[i + 2] = Math.max(0, Math.min(255, Math.round((b - 128) * contrast + 128)));
+                    data[i + 3] = 255;
+                }
+            }
+
+            ctx.putImageData(imgData, 0, 0);
+            currentPageFingerprint = computeCanvasFingerprint(canvas);
+        }
+
+        function sanitizeFileName(raw) {
+            return raw.replace(/[\\/:*?"<>|]/g, '_').replace(/\.(png|pdf)$/i, '') || 'Dokument';
+        }
+
+        function buildPdfDocument() {
+            const pagesToExport = pdfPages.length > 0
+                ? pdfPages
+                : (hasImage ? [buildWhiteBackedPageData(canvas)] : []);
+            if (pagesToExport.length === 0) return null;
+
+            const { jsPDF } = window.jspdf;
+            let pdf = null;
+
+            pagesToExport.forEach((page, idx) => {
+                const isLandscape = page.width > page.height;
+                const orientation = isLandscape ? 'landscape' : 'portrait';
+                if (idx === 0) {
+                    pdf = new jsPDF({ orientation, unit: 'mm', format: 'a4' });
+                } else {
+                    pdf.addPage('a4', orientation);
+                }
+
+                const pageW = pdf.internal.pageSize.getWidth();
+                const pageH = pdf.internal.pageSize.getHeight();
+                const margin = 5;
+                const ratio = Math.min((pageW - margin * 2) / page.width, (pageH - margin * 2) / page.height);
+                const imgW = page.width * ratio;
+                const imgH = page.height * ratio;
+
+                pdf.addImage(page.dataUrl, 'JPEG', (pageW - imgW) / 2, (pageH - imgH) / 2, imgW, imgH);
+            });
+
+            return { pdf, pageCount: pagesToExport.length };
+        }
+
+        function executeDownloadPNG(cleanName) {
+            if (!hasImage) return;
+            const link = document.createElement('a');
+            link.download = cleanName + '.png';
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            hasUnsavedScan = false;
+            showStatus('PNG gespeichert!');
+        }
+
+        function executeDownloadPDF(cleanName, shouldClearStack = true) {
+            const built = buildPdfDocument();
+            if (!built) return;
+
+            built.pdf.save(cleanName + '.pdf');
+            if (shouldClearStack && pdfPages.length > 0) {
+                pdfPages = [];
+                renderPdfStackUI();
+            }
+            hasUnsavedScan = pdfPages.length > 0;
+            showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
+        }
+
+        function showStatus(msg) {
+            const el = document.getElementById('statusMsg');
+            el.innerText = msg;
+            setTimeout(() => { if (el.innerText === msg) el.innerText = ''; }, 3500);
+        }
+    </script>
+</body>
+</html>
