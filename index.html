@@ -197,9 +197,9 @@
                 <div id="pdfPagesStrip" class="flex gap-2 overflow-x-auto pb-1 min-h-[16px]"></div>
             </div>
 
-            <!-- Schritt 4: Speichern -->
+            <!-- Schritt 4: Speichern & Teilen -->
             <div class="pt-2 border-t border-sky-900/70 flex flex-col gap-2">
-                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">Speichern als:</span>
+                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">Speichern & Teilen:</span>
                 <div class="grid grid-cols-2 gap-2.5">
                     <button type="button" onclick="openSaveModal('png')" class="py-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-sm rounded-2xl shadow-lg">
                         💾 PNG (1 Seite)
@@ -208,13 +208,17 @@
                         📄 PDF (DIN A4)
                     </button>
                 </div>
+                <button type="button" id="shareBtn" onclick="openSaveModal('share')" class="w-full py-3.5 bg-orangeAccent hover:bg-orange-400 active:scale-95 text-white font-bold text-sm rounded-2xl shadow-lg flex items-center justify-center gap-2">
+                    <span>📤</span>
+                    <span>Teilen (Handy-Teilenmenü)</span>
+                </button>
                 <p id="statusMsg" class="text-center text-xs text-sky-300 min-h-[16px]"></p>
             </div>
         </section>
 
     </main>
 
-    <!-- Speicher-Menü (öffnet sich bei jedem Speicher-Button mit leerem Feld) -->
+    <!-- Speicher- & Teilen-Menü -->
     <div id="saveModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
         <div class="w-full max-w-sm bg-card border border-sky-700 rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
             <h2 id="saveModalTitle" class="text-lg font-bold text-white">Speichern</h2>
@@ -227,11 +231,11 @@
             </div>
             <label id="clearStackRow" class="hidden items-center gap-2.5 text-xs text-sky-100 cursor-pointer select-none">
                 <input type="checkbox" id="clearStackAfterExport" checked class="w-4 h-4 accent-orangeAccent rounded">
-                <span>PDF-Stapel nach dem Speichern leeren</span>
+                <span>PDF-Stapel nach dem Export leeren</span>
             </label>
             <div class="grid grid-cols-2 gap-3">
                 <button type="button" onclick="cancelSaveModal()" class="py-3 bg-cardLight border border-sky-700 rounded-xl font-bold text-sm text-white">Abbrechen</button>
-                <button type="button" onclick="confirmSaveModal()" class="py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white">Speichern</button>
+                <button type="button" id="saveModalConfirmBtn" onclick="confirmSaveModal()" class="py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white">Speichern</button>
             </div>
         </div>
     </div>
@@ -530,21 +534,29 @@
 
         function openSaveModal(format) {
             if (format === 'png' && !hasImage) return;
-            if (format === 'pdf' && !hasImage && pdfPages.length === 0) return;
+            if ((format === 'pdf' || format === 'share') && !hasImage && pdfPages.length === 0) return;
 
             pendingExportFormat = format;
             const hint = document.getElementById('saveModalHint');
             const warn = document.getElementById('saveModalWarn');
             const clearRow = document.getElementById('clearStackRow');
             const input = document.getElementById('modalFileNameInput');
+            const confirmBtn = document.getElementById('saveModalConfirmBtn');
 
-            if (format === 'pdf') {
+            if (format === 'pdf' || format === 'share') {
                 const totalPages = pdfPages.length > 0 ? pdfPages.length : 1;
-                document.getElementById('saveModalTitle').innerText = `PDF (${totalPages} ${totalPages === 1 ? 'Seite' : 'Seiten'}) speichern`;
+                document.getElementById('saveModalTitle').innerText = format === 'share'
+                    ? `PDF (${totalPages} S.) teilen`
+                    : `PDF (${totalPages} ${totalPages === 1 ? 'Seite' : 'Seiten'}) speichern`;
                 hint.innerText = pdfPages.length > 0
                     ? `Enthält ${pdfPages.length} Seite(n) aus dem Stapel.`
-                    : 'Exportiert die aktuelle Seite als DIN-A4-PDF.';
+                    : 'Erstellt ein DIN-A4-PDF aus der aktuellen Seite.';
                 hint.classList.remove('hidden');
+
+                confirmBtn.innerText = format === 'share' ? 'Teilen' : 'Speichern';
+                confirmBtn.className = format === 'share'
+                    ? 'py-3 bg-orangeAccent hover:bg-orange-400 rounded-xl font-bold text-sm text-white'
+                    : 'py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white';
 
                 if (pdfPages.length > 0 && hasImage && !isCurrentPageAlreadyInStack()) {
                     warn.innerText = 'Hinweis: Deine aktuell geöffnete Seite ist noch nicht im Stapel. Falls sie mit rein soll, vorher „+ Diese Seite zur PDF hinzufügen“ tippen.';
@@ -553,7 +565,7 @@
                     warn.classList.add('hidden');
                 }
 
-                if (pdfPages.length > 0) {
+                if (pdfPages.length > 0 && format === 'pdf') {
                     clearRow.classList.remove('hidden');
                     clearRow.classList.add('flex');
                 } else {
@@ -562,6 +574,8 @@
                 }
             } else {
                 document.getElementById('saveModalTitle').innerText = 'PNG (1 Seite) speichern';
+                confirmBtn.innerText = 'Speichern';
+                confirmBtn.className = 'py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white';
                 hint.classList.add('hidden');
                 warn.classList.add('hidden');
                 clearRow.classList.add('hidden');
@@ -592,6 +606,7 @@
             cancelSaveModal();
             if (fmt === 'png') executeDownloadPNG(cleanName);
             if (fmt === 'pdf') executeDownloadPDF(cleanName, shouldClearStack);
+            if (fmt === 'share') executeSharePDF(cleanName);
         }
 
         async function triggerCameraCapture() {
@@ -645,66 +660,105 @@
             reader.readAsDataURL(file);
             e.target.value = '';
         }
-  function trySaveViaAndroidBridge(dataUrlOrBase64, fileName, mimeType) {
-    const bridge = window.AndroidBridge;
-    if (!bridge || typeof bridge.saveFileAs !== 'function') {
-        return false;
-    }
-    try {
-        if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) {
-            return false;
+
+        function trySaveViaAndroidBridge(dataUrlOrBase64, fileName, mimeType) {
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
+            const bridge = window.AndroidBridge;
+            if (!bridge || typeof bridge.saveFileAs !== 'function') {
+                return false;
+            }
+            try {
+                if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) {
+                    return false;
+                }
+                bridge.saveFileAs(dataUrlOrBase64, fileName, mimeType);
+                return true;
+            } catch (_) {
+                return false;
+            }
         }
-        bridge.saveFileAs(dataUrlOrBase64, fileName, mimeType);
-        return true;
-    } catch (_) {
-        return false;
-    }
-}
 
-function executeDownloadPNG(cleanName) {
-    if (!hasImage) return;
-    const fileName = cleanName + '.png';
-    const dataUrl = canvas.toDataURL('image/png');
+        function executeDownloadPNG(cleanName) {
+            if (!hasImage) return;
+            const fileName = cleanName + '.png';
+            const dataUrl = canvas.toDataURL('image/png');
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
 
-    if (trySaveViaAndroidBridge(dataUrl, fileName, 'image/png')) {
-        hasUnsavedScan = false;
-        showStatus('PNG an App-Speicher übergeben.');
-        return;
-    }
+            if (trySaveViaAndroidBridge(dataUrl, fileName, 'image/png')) {
+                hasUnsavedScan = false;
+                showStatus('PNG an App-Speicher übergeben.');
+                return;
+            }
 
-    const link = document.createElement('a');
-    link.download = fileName;
-    link.href = dataUrl;
-    link.click();
-    hasUnsavedScan = false;
-    showStatus('PNG gespeichert!');
-}
-
-function executeDownloadPDF(cleanName, shouldClearStack = true) {
-    const built = buildPdfDocument();
-    if (!built) return;
-
-    const fileName = cleanName + '.pdf';
-    const dataUri = built.pdf.output('datauristring');
-
-    if (trySaveViaAndroidBridge(dataUri, fileName, 'application/pdf')) {
-        if (shouldClearStack && pdfPages.length > 0) {
-            pdfPages = [];
-            renderPdfStackUI();
+            const link = document.createElement('a');
+            link.download = fileName;
+            link.href = dataUrl;
+            link.click();
+            hasUnsavedScan = false;
+            showStatus('PNG gespeichert!');
         }
-        hasUnsavedScan = pdfPages.length > 0;
-        showStatus(`DIN-A4 PDF (${built.pageCount} S.) an App-Speicher übergeben.`);
-        return;
-    }
 
-    built.pdf.save(fileName);
-    if (shouldClearStack && pdfPages.length > 0) {
-        pdfPages = [];
-        renderPdfStackUI();
-    }
-    hasUnsavedScan = pdfPages.length > 0;
-    showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
-}
+        function executeDownloadPDF(cleanName, shouldClearStack = true) {
+            const built = buildPdfDocument();
+            if (!built) return;
+
+            const fileName = cleanName + '.pdf';
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
+            const dataUri = built.pdf.output('datauristring');
+
+            if (trySaveViaAndroidBridge(dataUri, fileName, 'application/pdf')) {
+                if (shouldClearStack && pdfPages.length > 0) {
+                    pdfPages = [];
+                    renderPdfStackUI();
+                }
+                hasUnsavedScan = pdfPages.length > 0;
+                showStatus(`DIN-A4 PDF (${built.pageCount} S.) als ${fileName} übergeben.`);
+                return;
+            }
+
+            built.pdf.save(fileName);
+            if (shouldClearStack && pdfPages.length > 0) {
+                pdfPages = [];
+                renderPdfStackUI();
+            }
+            hasUnsavedScan = pdfPages.length > 0;
+            showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
+        }
+
+        async function executeSharePDF(cleanName) {
+            const built = buildPdfDocument();
+            if (!built) return;
+
+            const fileName = cleanName + '.pdf';
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
+
+            try {
+                const pdfBlob = built.pdf.output('blob');
+                const pdfFile = new File([pdfBlob], fileName, { type: 'application/pdf' });
+
+                if (navigator.share) {
+                    const shareData = { title: cleanName, text: fileName, files: [pdfFile] };
+                    if (!navigator.canShare || navigator.canShare({ files: [pdfFile] })) {
+                        await navigator.share(shareData);
+                        showStatus('Teilen-Menü geöffnet.');
+                        return;
+                    }
+                    await navigator.share({ title: cleanName, text: fileName });
+                    showStatus('Teilen-Menü geöffnet (ohne Datei-Anhang vom Browser).');
+                    return;
+                }
+            } catch (err) {
+                if (err && err.name === 'AbortError') {
+                    showStatus('Teilen abgebrochen.');
+                    return;
+                }
+            }
+
+            // Fallback, falls Web Share im aktuellen WebView nicht unterstützt wird
+            executeDownloadPDF(cleanName, false);
+            showStatus('Teilen nicht direkt verfügbar – PDF wurde stattdessen gespeichert.');
+        }
+
         function loadImageFromDataUrl(dataUrl) {
             if (!dataUrl || typeof dataUrl !== 'string') return;
             const img = new Image();
@@ -1144,29 +1198,6 @@ function executeDownloadPDF(cleanName, shouldClearStack = true) {
             });
 
             return { pdf, pageCount: pagesToExport.length };
-        }
-
-        function executeDownloadPNG(cleanName) {
-            if (!hasImage) return;
-            const link = document.createElement('a');
-            link.download = cleanName + '.png';
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            hasUnsavedScan = false;
-            showStatus('PNG gespeichert!');
-        }
-
-        function executeDownloadPDF(cleanName, shouldClearStack = true) {
-            const built = buildPdfDocument();
-            if (!built) return;
-
-            built.pdf.save(cleanName + '.pdf');
-            if (shouldClearStack && pdfPages.length > 0) {
-                pdfPages = [];
-                renderPdfStackUI();
-            }
-            hasUnsavedScan = pdfPages.length > 0;
-            showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
         }
 
         function showStatus(msg) {
