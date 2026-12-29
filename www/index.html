@@ -197,9 +197,9 @@
                 <div id="pdfPagesStrip" class="flex gap-2 overflow-x-auto pb-1 min-h-[16px]"></div>
             </div>
 
-            <!-- Schritt 4: Speichern -->
+            <!-- Schritt 4: Speichern & Neuer Scan -->
             <div class="pt-2 border-t border-sky-900/70 flex flex-col gap-2">
-                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">Speichern als:</span>
+                <span class="text-xs font-bold text-sky-300 uppercase tracking-wider">Speichern & Neu:</span>
                 <div class="grid grid-cols-2 gap-2.5">
                     <button type="button" onclick="openSaveModal('png')" class="py-3.5 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-sm rounded-2xl shadow-lg">
                         💾 PNG (1 Seite)
@@ -208,13 +208,17 @@
                         📄 PDF (DIN A4)
                     </button>
                 </div>
+                <button type="button" id="newScanBtn" onclick="openNewScanModal()" class="w-full py-3.5 bg-orangeAccent hover:bg-orange-400 active:scale-95 text-white font-bold text-sm rounded-2xl shadow-lg flex items-center justify-center gap-2">
+                    <span>📷</span>
+                    <span>Neuer Scan (Kamera)</span>
+                </button>
                 <p id="statusMsg" class="text-center text-xs text-sky-300 min-h-[16px]"></p>
             </div>
         </section>
 
     </main>
 
-    <!-- Speicher-Menü (öffnet sich bei jedem Speicher-Button mit leerem Feld) -->
+    <!-- Speicher-Menü -->
     <div id="saveModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
         <div class="w-full max-w-sm bg-card border border-sky-700 rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
             <h2 id="saveModalTitle" class="text-lg font-bold text-white">Speichern</h2>
@@ -227,11 +231,11 @@
             </div>
             <label id="clearStackRow" class="hidden items-center gap-2.5 text-xs text-sky-100 cursor-pointer select-none">
                 <input type="checkbox" id="clearStackAfterExport" checked class="w-4 h-4 accent-orangeAccent rounded">
-                <span>PDF-Stapel nach dem Speichern leeren</span>
+                <span>PDF-Stapel nach dem Export leeren</span>
             </label>
             <div class="grid grid-cols-2 gap-3">
                 <button type="button" onclick="cancelSaveModal()" class="py-3 bg-cardLight border border-sky-700 rounded-xl font-bold text-sm text-white">Abbrechen</button>
-                <button type="button" onclick="confirmSaveModal()" class="py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white">Speichern</button>
+                <button type="button" id="saveModalConfirmBtn" onclick="confirmSaveModal()" class="py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white">Speichern</button>
             </div>
         </div>
     </div>
@@ -244,6 +248,18 @@
             <div class="grid grid-cols-2 gap-3">
                 <button type="button" onclick="cancelExit()" class="py-3 bg-cardLight border border-sky-700 rounded-xl font-bold text-sm text-white">Abbrechen</button>
                 <button type="button" onclick="confirmExit()" class="py-3 bg-orangeAccent rounded-xl font-bold text-sm text-white">Ohne Speichern raus</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Sicherheitsabfrage für Neuer Scan -->
+    <div id="newScanModal" class="hidden fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-card border border-sky-700 rounded-2xl p-5 flex flex-col gap-4 shadow-2xl">
+            <h2 class="text-lg font-bold text-white">Wirklich neu scannen?</h2>
+            <p class="text-sm text-sky-200/80">Der alte Bestand (aktueller Scan und PDF-Stapel) wird gelöscht und die Kamera geöffnet.</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" onclick="cancelNewScanModal()" class="py-3 bg-cardLight border border-sky-700 rounded-xl font-bold text-sm text-white">Abbrechen</button>
+                <button type="button" onclick="confirmNewScanModal()" class="py-3 bg-orangeAccent hover:bg-orange-400 rounded-xl font-bold text-sm text-white">Ja, neu scannen</button>
             </div>
         </div>
     </div>
@@ -336,6 +352,10 @@
                     }
                     if (!document.getElementById('exitModal').classList.contains('hidden')) {
                         cancelExit();
+                        return;
+                    }
+                    if (!document.getElementById('newScanModal').classList.contains('hidden')) {
+                        cancelNewScanModal();
                         return;
                     }
                     if (hasAnyUnsavedWork()) {
@@ -537,14 +557,18 @@
             const warn = document.getElementById('saveModalWarn');
             const clearRow = document.getElementById('clearStackRow');
             const input = document.getElementById('modalFileNameInput');
+            const confirmBtn = document.getElementById('saveModalConfirmBtn');
 
             if (format === 'pdf') {
                 const totalPages = pdfPages.length > 0 ? pdfPages.length : 1;
                 document.getElementById('saveModalTitle').innerText = `PDF (${totalPages} ${totalPages === 1 ? 'Seite' : 'Seiten'}) speichern`;
                 hint.innerText = pdfPages.length > 0
                     ? `Enthält ${pdfPages.length} Seite(n) aus dem Stapel.`
-                    : 'Exportiert die aktuelle Seite als DIN-A4-PDF.';
+                    : 'Erstellt ein DIN-A4-PDF aus der aktuellen Seite.';
                 hint.classList.remove('hidden');
+
+                confirmBtn.innerText = 'Speichern';
+                confirmBtn.className = 'py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white';
 
                 if (pdfPages.length > 0 && hasImage && !isCurrentPageAlreadyInStack()) {
                     warn.innerText = 'Hinweis: Deine aktuell geöffnete Seite ist noch nicht im Stapel. Falls sie mit rein soll, vorher „+ Diese Seite zur PDF hinzufügen“ tippen.';
@@ -562,6 +586,8 @@
                 }
             } else {
                 document.getElementById('saveModalTitle').innerText = 'PNG (1 Seite) speichern';
+                confirmBtn.innerText = 'Speichern';
+                confirmBtn.className = 'py-3 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold text-sm text-white';
                 hint.classList.add('hidden');
                 warn.classList.add('hidden');
                 clearRow.classList.add('hidden');
@@ -645,66 +671,101 @@
             reader.readAsDataURL(file);
             e.target.value = '';
         }
-  function trySaveViaAndroidBridge(dataUrlOrBase64, fileName, mimeType) {
-    const bridge = window.AndroidBridge;
-    if (!bridge || typeof bridge.saveFileAs !== 'function') {
-        return false;
-    }
-    try {
-        if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) {
-            return false;
+
+        function trySaveViaAndroidBridge(dataUrlOrBase64, fileName, mimeType) {
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
+            const bridge = window.AndroidBridge;
+            if (!bridge || typeof bridge.saveFileAs !== 'function') {
+                return false;
+            }
+            try {
+                if (typeof bridge.isAvailable === 'function' && !bridge.isAvailable()) {
+                    return false;
+                }
+                bridge.saveFileAs(dataUrlOrBase64, fileName, mimeType);
+                return true;
+            } catch (_) {
+                return false;
+            }
         }
-        bridge.saveFileAs(dataUrlOrBase64, fileName, mimeType);
-        return true;
-    } catch (_) {
-        return false;
-    }
-}
 
-function executeDownloadPNG(cleanName) {
-    if (!hasImage) return;
-    const fileName = cleanName + '.png';
-    const dataUrl = canvas.toDataURL('image/png');
+        function executeDownloadPNG(cleanName) {
+            if (!hasImage) return;
+            const fileName = cleanName + '.png';
+            const dataUrl = canvas.toDataURL('image/png');
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
 
-    if (trySaveViaAndroidBridge(dataUrl, fileName, 'image/png')) {
-        hasUnsavedScan = false;
-        showStatus('PNG an App-Speicher übergeben.');
-        return;
-    }
+            if (trySaveViaAndroidBridge(dataUrl, fileName, 'image/png')) {
+                hasUnsavedScan = false;
+                showStatus('PNG an App-Speicher übergeben.');
+                return;
+            }
 
-    const link = document.createElement('a');
-    link.download = fileName;
-    link.href = dataUrl;
-    link.click();
-    hasUnsavedScan = false;
-    showStatus('PNG gespeichert!');
-}
+            const link = document.createElement('a');
+            link.download = fileName;
+            link.href = dataUrl;
+            link.click();
+            hasUnsavedScan = false;
+            showStatus('PNG gespeichert!');
+        }
 
-function executeDownloadPDF(cleanName, shouldClearStack = true) {
-    const built = buildPdfDocument();
-    if (!built) return;
+        function executeDownloadPDF(cleanName, shouldClearStack = true) {
+            const built = buildPdfDocument();
+            if (!built) return;
 
-    const fileName = cleanName + '.pdf';
-    const dataUri = built.pdf.output('datauristring');
+            const fileName = cleanName + '.pdf';
+            window.__SW_LAST_EXPORT_NAME__ = fileName;
+            const dataUri = built.pdf.output('datauristring');
 
-    if (trySaveViaAndroidBridge(dataUri, fileName, 'application/pdf')) {
-        if (shouldClearStack && pdfPages.length > 0) {
+            if (trySaveViaAndroidBridge(dataUri, fileName, 'application/pdf')) {
+                if (shouldClearStack && pdfPages.length > 0) {
+                    pdfPages = [];
+                    renderPdfStackUI();
+                }
+                hasUnsavedScan = pdfPages.length > 0;
+                showStatus(`DIN-A4 PDF (${built.pageCount} S.) als ${fileName} übergeben.`);
+                return;
+            }
+
+            built.pdf.save(fileName);
+            if (shouldClearStack && pdfPages.length > 0) {
+                pdfPages = [];
+                renderPdfStackUI();
+            }
+            hasUnsavedScan = pdfPages.length > 0;
+            showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
+        }
+
+        function openNewScanModal() {
+            if (!hasImage && pdfPages.length === 0) {
+                triggerCameraCapture();
+                return;
+            }
+            document.getElementById('newScanModal').classList.remove('hidden');
+        }
+
+        function cancelNewScanModal() {
+            document.getElementById('newScanModal').classList.add('hidden');
+        }
+
+        function confirmNewScanModal() {
+            document.getElementById('newScanModal').classList.add('hidden');
             pdfPages = [];
+            currentPageFingerprint = '';
+            hasImage = false;
+            filterActiveAfterCrop = false;
+            hasUnsavedScan = false;
             renderPdfStackUI();
-        }
-        hasUnsavedScan = pdfPages.length > 0;
-        showStatus(`DIN-A4 PDF (${built.pageCount} S.) an App-Speicher übergeben.`);
-        return;
-    }
 
-    built.pdf.save(fileName);
-    if (shouldClearStack && pdfPages.length > 0) {
-        pdfPages = [];
-        renderPdfStackUI();
-    }
-    hasUnsavedScan = pdfPages.length > 0;
-    showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
-}
+            document.getElementById('editSection').classList.add('hidden');
+            document.getElementById('editSection').classList.remove('flex');
+            document.getElementById('cropSection').classList.add('hidden');
+            document.getElementById('cropSection').classList.remove('flex');
+
+            showStatus('Alter Bestand gelöscht – Kamera wird geöffnet.');
+            triggerCameraCapture();
+        }
+
         function loadImageFromDataUrl(dataUrl) {
             if (!dataUrl || typeof dataUrl !== 'string') return;
             const img = new Image();
@@ -1144,29 +1205,6 @@ function executeDownloadPDF(cleanName, shouldClearStack = true) {
             });
 
             return { pdf, pageCount: pagesToExport.length };
-        }
-
-        function executeDownloadPNG(cleanName) {
-            if (!hasImage) return;
-            const link = document.createElement('a');
-            link.download = cleanName + '.png';
-            link.href = canvas.toDataURL('image/png');
-            link.click();
-            hasUnsavedScan = false;
-            showStatus('PNG gespeichert!');
-        }
-
-        function executeDownloadPDF(cleanName, shouldClearStack = true) {
-            const built = buildPdfDocument();
-            if (!built) return;
-
-            built.pdf.save(cleanName + '.pdf');
-            if (shouldClearStack && pdfPages.length > 0) {
-                pdfPages = [];
-                renderPdfStackUI();
-            }
-            hasUnsavedScan = pdfPages.length > 0;
-            showStatus(`DIN-A4 PDF mit ${built.pageCount} ${built.pageCount === 1 ? 'Seite' : 'Seiten'} gespeichert!`);
         }
 
         function showStatus(msg) {
